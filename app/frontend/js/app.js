@@ -119,7 +119,6 @@ $('event-form').addEventListener('submit', async (event) => {
   if (res.ok) {
     showMessage('event-message', `"${data.title}" created.`, 'ok');
     event.target.reset();
-    await loadEvents();
   } else {
     const body = await res.json().catch(() => ({}));
     showMessage('event-message', body.error || 'Could not create the event.', 'error');
