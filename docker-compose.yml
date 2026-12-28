@@ -1,0 +1,51 @@
+# The three tiers on one Docker host: http://<server>:8080
+# Needs POSTGRES_PASSWORD in .env (see .env.example).
+name: eventhub
+services:
+  frontend:
+    image: ${REGISTRY:-local}/eventhub-frontend:${TAG:-latest}
+    build: { context: app/frontend, args: { APP_VERSION: "${TAG:-dev}" } }
+    restart: unless-stopped
+    ports: ["${WEB_PORT:-8080}:8080"]
+    networks: [web]
+    depends_on:
+      backend: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/version.json"]
+      interval: 5s
+      retries: 10
+
+  backend:
+    image: ${REGISTRY:-local}/eventhub-backend:${TAG:-latest}
+    build: { context: app/backend, target: runtime, args: { APP_VERSION: "${TAG:-dev}" } }
+    restart: unless-stopped
+    environment: &db
+      DB_HOST: database
+      POSTGRES_DB: eventhub
+      POSTGRES_USER: eventhub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    networks: [web, data]
+    depends_on:
+      database: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      retries: 10
+
+  database:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: *db
+    networks: [data]   # not reachable from the frontend
+    volumes: ["db_data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eventhub -d eventhub"]
+      interval: 5s
+      retries: 10
+
+networks:
+  web:
+  data:
+
+volumes:
+  db_data:
