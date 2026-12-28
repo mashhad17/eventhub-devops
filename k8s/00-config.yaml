@@ -1,0 +1,8 @@
+# The database password is not here: scripts/deploy-k8s.sh creates the "db-secret" Secret.
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: app-config, namespace: eventhub }
+data:
+  DB_HOST: database
+  POSTGRES_DB: eventhub
+  POSTGRES_USER: eventhub
