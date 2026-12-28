@@ -1,0 +1,120 @@
+- name: Allow the memory maps SonarQube needs
+  ansible.posix.sysctl: { name: vm.max_map_count, value: "524288" }
+
+- name: Copy the CI stack
+  ansible.builtin.copy: { src: "{{ project }}/ci/", dest: /opt/ci/, mode: "0644", directory_mode: "0755" }
+
+- name: Create the deploy key folder (uid 1000 is the jenkins user)
+  ansible.builtin.file: { path: /opt/ci/secrets, state: directory, owner: "1000", group: "1000", mode: "0700" }
+
+- name: Make the key Jenkins uses to deploy
+  ansible.builtin.command: ssh-keygen -q -t ed25519 -N '' -C jenkins-deploy -f /opt/ci/secrets/deploy_key
+  args: { creates: /opt/ci/secrets/deploy_key }
+  become_user: ubuntu
+
+- name: Trust the app server's host key
+  ansible.builtin.shell: ssh-keyscan -t ed25519 {{ hostvars['app'].private_ip }} > /opt/ci/secrets/known_hosts
+  args: { creates: /opt/ci/secrets/known_hosts }
+  become_user: ubuntu
+
+- name: Read the public deploy key
+  ansible.builtin.slurp: { src: /opt/ci/secrets/deploy_key.pub }
+  register: deploy_pub
+
+- name: Share the public key with the app server play
+  ansible.builtin.set_fact: { jenkins_public_key: "{{ deploy_pub.content | b64decode | trim }}" }
+
+- name: Read the Docker group id
+  ansible.builtin.getent: { database: group, key: docker }
+
+- name: Set the passwords (made once, kept in infra/ansible/secrets)
+  ansible.builtin.set_fact:
+    jenkins_password: "{{ lookup('ansible.builtin.password', secrets + '/jenkins_admin length=20 chars=ascii_letters,digits') }}"
+    sonar_password: "{{ lookup('ansible.builtin.password', secrets + '/sonarqube_admin length=20 chars=ascii_letters,digits') }}-aA1"
+  no_log: true
+
+- name: Write the settings (without the SonarQube token, which does not exist yet)
+  ansible.builtin.copy: &env
+    dest: /opt/ci/.env
+    mode: "0600"
+    content: |
+      DOCKER_GID={{ getent_group.docker[1] }}
+      JENKINS_ADMIN_PASSWORD={{ jenkins_password }}
+      JENKINS_URL_PUBLIC=http://{{ ansible_host }}:8081/
+      GIT_REPO_URL={{ repo_url }}
+      ECR_REGISTRY={{ ecr_registry }}
+      AWS_REGION={{ aws_region }}
+      APP_HOST={{ hostvars['app'].private_ip }}
+      SONAR_TOKEN={{ sonar_token | default('') }}
+    force: "{{ sonar_token is defined }}"
+  no_log: true
+
+- name: Start SonarQube
+  ansible.builtin.command: docker compose up -d sonarqube
+  args: { chdir: /opt/ci }
+  register: r
+  changed_when: "'Started' in r.stderr"
+
+- name: Wait for SonarQube
+  ansible.builtin.uri: { url: "http://localhost:9000/api/system/status", return_content: true }
+  register: sq
+  until: sq.json is defined and sq.json.status == 'UP'
+  retries: 60
+  delay: 5
+
+- name: Look for a saved SonarQube token
+  ansible.builtin.stat: { path: /opt/ci/sonar_token }
+  register: token_file
+
+- name: Set up SonarQube the first time
+  when: not token_file.stat.exists
+  no_log: true
+  block:
+    - name: Replace the default admin password
+      ansible.builtin.uri:
+        url: http://localhost:9000/api/users/change_password
+        method: POST
+        user: admin
+        password: admin
+        force_basic_auth: true
+        body_format: form-urlencoded
+        body: { login: admin, previousPassword: admin, password: "{{ sonar_password }}" }
+        status_code: [204, 401]   # 401: already replaced by an earlier run
+    - name: Create the analysis token
+      ansible.builtin.uri:
+        url: http://localhost:9000/api/user_tokens/generate
+        method: POST
+        user: admin
+        password: "{{ sonar_password }}"
+        force_basic_auth: true
+        body_format: form-urlencoded
+        body: { name: "jenkins-{{ ansible_date_time.epoch }}", type: GLOBAL_ANALYSIS_TOKEN }
+      register: token
+    - name: Save the token
+      ansible.builtin.copy: { dest: /opt/ci/sonar_token, content: "{{ token.json.token }}", mode: "0600" }
+
+- name: Read the SonarQube token
+  ansible.builtin.slurp: { src: /opt/ci/sonar_token }
+  register: saved_token
+  no_log: true
+
+- name: Use the token in the settings
+  ansible.builtin.set_fact: { sonar_token: "{{ saved_token.content | b64decode | trim }}" }
+  no_log: true
+
+- name: Write the final settings
+  ansible.builtin.copy: *env
+  no_log: true
+
+- name: Build and start Jenkins
+  ansible.builtin.command: docker compose up -d --build
+  args: { chdir: /opt/ci }
+  register: r
+  changed_when: "'Started' in r.stderr"
+
+- name: Wait for Jenkins
+  ansible.builtin.uri: { url: "http://localhost:8081/login" }
+  register: j
+  until: j.status == 200
+  retries: 60
+  delay: 5
