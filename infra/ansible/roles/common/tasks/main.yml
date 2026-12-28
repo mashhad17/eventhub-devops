@@ -1,0 +1,35 @@
+- name: Install Docker
+  ansible.builtin.apt:
+    name: [docker.io, docker-compose-v2, docker-buildx]
+    update_cache: true
+    cache_valid_time: 86400
+
+- name: Let the ubuntu user run Docker
+  ansible.builtin.user: { name: ubuntu, groups: docker, append: true }
+
+- name: Use the new Docker group in the next tasks
+  ansible.builtin.meta: reset_connection
+
+- name: Create the node exporter folder
+  ansible.builtin.file: { path: /opt/node-exporter, state: directory, mode: "0755" }
+
+- name: Describe the node exporter container (CPU, memory, disk and network metrics)
+  ansible.builtin.copy:
+    dest: /opt/node-exporter/docker-compose.yml
+    mode: "0644"
+    content: |
+      services:
+        node-exporter:
+          image: prom/node-exporter:v1.9.1
+          container_name: node-exporter
+          restart: unless-stopped
+          command: ["--path.rootfs=/host"]
+          network_mode: host
+          pid: host
+          volumes: ["/:/host:ro,rslave"]
+
+- name: Start the node exporter
+  ansible.builtin.command: docker compose up -d
+  args: { chdir: /opt/node-exporter }
+  register: r
+  changed_when: "'Started' in r.stderr"

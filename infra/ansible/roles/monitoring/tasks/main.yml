@@ -1,0 +1,56 @@
+- name: Copy the monitoring stack
+  ansible.builtin.copy: { src: "{{ project }}/monitoring/", dest: /opt/monitoring/, mode: "0644", directory_mode: "0755" }
+  register: stack
+
+- name: Write the Prometheus targets (private addresses of the servers)
+  ansible.builtin.copy:
+    dest: "/opt/monitoring/prometheus/targets-{{ item.key }}.json"
+    mode: "0644"
+    content: "{{ item.value | to_nice_json }}\n"
+  loop: "{{ targets | dict2items }}"
+  loop_control: { label: "{{ item.key }}" }
+  vars:
+    app_ip: "{{ hostvars['app'].private_ip }}"
+    ci_ip: "{{ hostvars['ci'].private_ip }}"
+    targets:
+      node:
+        - { targets: ["{{ app_ip }}:9100"], labels: { server: app } }
+        - { targets: ["{{ ci_ip }}:9100"], labels: { server: ci } }
+        - { targets: ["{{ private_ip }}:9100"], labels: { server: monitoring } }
+      cadvisor: [{ targets: ["{{ app_ip }}:8085"], labels: { server: app } }]
+      k8s: [{ targets: ["{{ app_ip }}:30909"], labels: { server: app } }]
+      http:
+        - { targets: ["http://{{ app_ip }}:30080/api/health"], labels: { service: eventhub } }
+        - { targets: ["http://{{ ci_ip }}:8081/login"], labels: { service: jenkins } }
+        - { targets: ["http://{{ ci_ip }}:9000/api/system/status"], labels: { service: sonarqube } }
+
+- name: Write the Grafana password (made once, kept in infra/ansible/secrets)
+  ansible.builtin.copy:
+    dest: /opt/monitoring/.env
+    mode: "0600"
+    content: "GRAFANA_ADMIN_PASSWORD={{ lookup('ansible.builtin.password', secrets + '/grafana_admin length=20 chars=ascii_letters,digits') }}\n"
+  no_log: true
+
+- name: Download the Node Exporter Full dashboard
+  ansible.builtin.get_url:
+    url: https://grafana.com/api/dashboards/1860/revisions/37/download
+    dest: /opt/monitoring/grafana/dashboards/node-exporter-full.json
+    mode: "0644"
+
+- name: Start the monitoring stack
+  ansible.builtin.command: docker compose up -d
+  args: { chdir: /opt/monitoring }
+  register: r
+  changed_when: "'Started' in r.stderr"
+
+- name: Load changed settings
+  ansible.builtin.command: docker compose restart prometheus alertmanager
+  args: { chdir: /opt/monitoring }
+  when: stack is changed
+
+- name: Wait for Grafana
+  ansible.builtin.uri: { url: "http://localhost:3000/api/health" }
+  register: g
+  until: g.status == 200
+  retries: 30
+  delay: 3

@@ -1,0 +1,72 @@
+- name: Install the AWS CLI (to pull images from ECR)
+  ansible.builtin.command: snap install aws-cli --classic
+  args: { creates: /snap/bin/aws }
+
+- name: Install git
+  ansible.builtin.apt: { name: git }
+
+- name: Install kubectl
+  ansible.builtin.get_url: { url: "https://dl.k8s.io/release/v1.34.2/bin/linux/amd64/kubectl", dest: /usr/local/bin/kubectl, mode: "0755" }
+
+- name: Install Minikube
+  ansible.builtin.get_url: { url: "https://github.com/kubernetes/minikube/releases/download/v1.37.0/minikube-linux-amd64", dest: /usr/local/bin/minikube, mode: "0755" }
+
+- name: Allow Jenkins to deploy over SSH
+  ansible.posix.authorized_key: { user: ubuntu, key: "{{ hostvars['ci'].jenkins_public_key }}" }
+
+- name: Check Minikube
+  ansible.builtin.command: minikube status
+  become_user: ubuntu
+  register: mk
+  changed_when: false
+  failed_when: false
+
+- name: Start Minikube (takes a few minutes the first time)
+  ansible.builtin.command: >-
+    minikube start --driver=docker --cpus=2 --memory=2400 --kubernetes-version=v1.34.0
+    --ports=30080:30080,30909:30909
+  become_user: ubuntu
+  when: mk.rc != 0
+
+- name: Get the project code
+  ansible.builtin.git: { repo: "{{ repo_url }}", dest: /home/ubuntu/eventhub, version: main }
+  become_user: ubuntu
+
+- name: Write the Docker Compose settings
+  ansible.builtin.copy:
+    dest: /home/ubuntu/eventhub/.env
+    owner: ubuntu
+    group: ubuntu
+    mode: "0600"
+    content: "POSTGRES_PASSWORD={{ lookup('ansible.builtin.password', secrets + '/compose_db length=24 chars=ascii_letters,digits') }}\n"
+  no_log: true
+
+- name: Run the app with Docker Compose on port 8080 (Kubernetes gets it from Jenkins)
+  ansible.builtin.command: docker compose up -d --build --wait
+  args: { chdir: /home/ubuntu/eventhub }
+  become_user: ubuntu
+  register: r
+  changed_when: "'Started' in r.stderr"
+
+- name: Create the cAdvisor folder
+  ansible.builtin.file: { path: /opt/cadvisor, state: directory, mode: "0755" }
+
+- name: Describe cAdvisor (metrics of each container)
+  ansible.builtin.copy:
+    dest: /opt/cadvisor/docker-compose.yml
+    mode: "0644"
+    content: |
+      services:
+        cadvisor:
+          image: ghcr.io/google/cadvisor:0.56.2
+          container_name: cadvisor
+          restart: unless-stopped
+          privileged: true
+          ports: ["8085:8080"]
+          volumes: ["/:/rootfs:ro", "/var/run:/var/run:ro", "/sys:/sys:ro", "/var/lib/docker:/var/lib/docker:ro"]
+
+- name: Start cAdvisor
+  ansible.builtin.command: docker compose up -d
+  args: { chdir: /opt/cadvisor }
+  register: r
+  changed_when: "'Started' in r.stderr"

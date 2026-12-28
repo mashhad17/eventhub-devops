@@ -1,0 +1,31 @@
+- name: All servers (Docker and node metrics)
+  hosts: all
+  become: true
+  vars: &vars
+    project: "{{ playbook_dir }}/../.."
+    secrets: "{{ playbook_dir }}/secrets"
+    repo_url: https://github.com/mashhad17/eventhub-devops.git
+  pre_tasks:
+    - name: Wait for the first boot to finish
+      ansible.builtin.command: cloud-init status --wait
+      changed_when: false
+      failed_when: false
+  roles: [common]
+
+- name: CI server (Jenkins and SonarQube)
+  hosts: ci
+  become: true
+  vars: *vars
+  roles: [ci]
+
+- name: App server (Docker Compose and Minikube)
+  hosts: app
+  become: true
+  vars: *vars
+  roles: [app_server]
+
+- name: Monitoring server (Prometheus, Grafana, Alertmanager)
+  hosts: monitoring
+  become: true
+  vars: *vars
+  roles: [monitoring]
