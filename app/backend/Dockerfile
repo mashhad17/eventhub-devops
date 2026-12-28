@@ -9,7 +9,11 @@ COPY . .
 RUN npm test
 
 FROM base AS runtime
-RUN npm ci --omit=dev --no-audit --no-fund
+# Installs security fixes that are newer than the base image (found by Trivy).
+RUN apk upgrade --no-cache
+# npm is only needed to install the packages; removing it removes its vulnerabilities too.
+RUN npm ci --omit=dev --no-audit --no-fund \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY app.js server.js validation.js ./
 ARG APP_VERSION=dev
 ENV APP_VERSION=$APP_VERSION
