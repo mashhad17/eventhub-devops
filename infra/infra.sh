@@ -4,7 +4,7 @@
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/.."
-ACCOUNT=${EVENTHUB_ACCOUNT:-154693041178}
+ACCOUNT=${EVENTHUB_ACCOUNT:-400658576053}
 ROOT=$(pwd -W 2>/dev/null || pwd)
 eval "$(aws configure export-credentials --format env | tr -d '\r')"
 export TF_VAR_account_id=$ACCOUNT TF_VAR_admin_cidr=${ADMIN_CIDR:-$(curl -fsS https://checkip.amazonaws.com)/32}
