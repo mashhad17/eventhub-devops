@@ -1,0 +1,32 @@
+# Jenkins Configuration as Code. ${VALUES} come from the container's environment.
+jenkins:
+  systemMessage: "EventHub CI/CD server (configured as code)"
+  numExecutors: 1
+  securityRealm:
+    local:
+      allowsSignup: false
+      users: [{ id: admin, password: "${JENKINS_ADMIN_PASSWORD}" }]
+  authorizationStrategy:
+    # Results are readable without login; the port is only open to the admin address.
+    loggedInUsersCanDoAnything: { allowAnonymousRead: true }
+unclassified:
+  location: { url: "${JENKINS_URL_PUBLIC}" }
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - string: { scope: GLOBAL, id: sonar-token, description: "SonarQube analysis token", secret: "${SONAR_TOKEN}" }
+jobs:
+  - script: |
+      def job = { jobName, branchName, text, poll ->
+        pipelineJob(jobName) {
+          description(text)
+          if (poll) { properties { pipelineTriggers { triggers { pollSCM { scmpoll_spec('H/2 * * * *') } } } } }
+          definition { cpsScm {
+            scm { git { remote { url('${GIT_REPO_URL}') }; branch("*/" + branchName) } }
+            scriptPath('Jenkinsfile')
+          } }
+        }
+      }
+      job('eventhub', 'main', 'SonarQube, build, Trivy, Playwright tests, push to ECR, deploy to Kubernetes', true)
+      job('eventhub-failing-test-demo', 'demo/failing-test', 'A bug added on purpose: the UI tests must stop this build', false)

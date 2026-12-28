@@ -1,0 +1,28 @@
+# __REGISTRY__ and __TAG__ are filled in by scripts/deploy-k8s.sh.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: backend, namespace: eventhub }
+spec:
+  replicas: 2
+  strategy: { rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }   # zero downtime
+  selector: { matchLabels: { app: backend } }
+  template:
+    metadata: { labels: { app: backend } }
+    spec:
+      imagePullSecrets: [{ name: ecr-creds }]
+      containers:
+        - name: backend
+          image: __REGISTRY__/eventhub-backend:__TAG__
+          ports: [{ containerPort: 3000 }]
+          envFrom: [{ configMapRef: { name: app-config } }, { secretRef: { name: db-secret } }]
+          readinessProbe: { httpGet: { path: /api/health, port: 3000 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: 3000 }, initialDelaySeconds: 15, periodSeconds: 10 }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { memory: 256Mi } }
+          securityContext: { runAsNonRoot: true, runAsUser: 1000, allowPrivilegeEscalation: false }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: backend, namespace: eventhub }
+spec:
+  selector: { app: backend }
+  ports: [{ port: 3000 }]
