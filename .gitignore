@@ -1,0 +1,13 @@
+node_modules/
+test-results.xml
+test-results/
+reports/
+__pycache__/
+.env
+*.pem
+.terraform/
+*.tfstate*
+*.tfplan
+infra/ansible/inventory.ini
+infra/ansible/secrets/
+secrets/
