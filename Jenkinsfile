@@ -1,5 +1,6 @@
 // GitHub -> SonarQube -> Docker images -> Trivy -> Playwright -> Amazon ECR -> Kubernetes
 // ECR_REGISTRY, AWS_REGION and APP_HOST are set on the Jenkins container by Ansible.
+// On one PC (scripts/local-ci.sh) a local registry and Minikube take the place of ECR and the app server.
 pipeline {
   agent any
   options {
@@ -72,10 +73,12 @@ pipeline {
         }
       }
     }
-    stage('Push to ECR') {
+    stage('Push to Registry') {
       steps {
         sh '''
-          aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $REGISTRY
+          case $REGISTRY in *.amazonaws.com)
+            aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $REGISTRY ;;
+          esac
           docker push -q $REGISTRY/eventhub-backend:$TAG
           docker push -q $REGISTRY/eventhub-frontend:$TAG
         '''
@@ -84,9 +87,13 @@ pipeline {
     stage('Deploy to Kubernetes') {
       steps {
         sh '''
-          SSH="ssh -i /run/deploy/deploy_key -o UserKnownHostsFile=/run/deploy/known_hosts ubuntu@$APP_HOST"
-          tar czf - k8s scripts | $SSH "rm -rf ~/deploy && mkdir ~/deploy && tar xzf - -C ~/deploy"
-          $SSH "bash ~/deploy/scripts/deploy-k8s.sh $REGISTRY $TAG"
+          if [ -n "$KUBECONFIG" ]; then   # Kubernetes is reachable directly (one PC)
+            bash scripts/deploy-k8s.sh $REGISTRY $TAG
+          else
+            SSH="ssh -i /run/deploy/deploy_key -o UserKnownHostsFile=/run/deploy/known_hosts ubuntu@$APP_HOST"
+            tar czf - k8s scripts | $SSH "rm -rf ~/deploy && mkdir ~/deploy && tar xzf - -C ~/deploy"
+            $SSH "bash ~/deploy/scripts/deploy-k8s.sh $REGISTRY $TAG"
+          fi
           for i in $(seq 1 15); do
             curl -fsS http://$APP_HOST:30080/api/health | tee /dev/stderr | grep -q "\\"version\\":\\"$TAG\\"" && exit 0
             sleep 2
