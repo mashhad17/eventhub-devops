@@ -15,6 +15,7 @@ spec:
   template:
     metadata: { labels: { app: database } }
     spec:
+      automountServiceAccountToken: false   # the pods don't use the Kubernetes API
       containers:
         - name: postgres
           image: postgres:16-alpine
@@ -24,7 +25,7 @@ spec:
           readinessProbe:
             exec: { command: [sh, -c, 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"'] }
             periodSeconds: 5
-          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 512Mi } }
+          resources: { requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi }, limits: { memory: 512Mi, ephemeral-storage: 512Mi } }
           volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
       volumes: [{ name: data, persistentVolumeClaim: { claimName: database-data } }]
 ---

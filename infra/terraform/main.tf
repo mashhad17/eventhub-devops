@@ -162,14 +162,16 @@ resource "aws_key_pair" "deployer" {
 }
 
 resource "aws_instance" "server" {
-  for_each               = local.servers
-  ami                    = data.aws_ami.ubuntu.id
-  instance_type          = each.value.type
-  subnet_id              = aws_subnet.public.id
-  vpc_security_group_ids = [aws_security_group.servers.id]
-  key_name               = aws_key_pair.deployer.key_name
-  iam_instance_profile   = try(aws_iam_instance_profile.server[each.key].name, null)
-  tags                   = { Name = "${local.name}-${each.key}" }
+  for_each      = local.servers
+  ami           = data.aws_ami.ubuntu.id
+  instance_type = each.value.type
+  subnet_id     = aws_subnet.public.id
+  # Needed to reach the website; the security group only opens the app ports to everyone.
+  associate_public_ip_address = true
+  vpc_security_group_ids      = [aws_security_group.servers.id]
+  key_name                    = aws_key_pair.deployer.key_name
+  iam_instance_profile        = try(aws_iam_instance_profile.server[each.key].name, null)
+  tags                        = { Name = "${local.name}-${each.key}" }
 
   root_block_device {
     volume_size = each.value.disk

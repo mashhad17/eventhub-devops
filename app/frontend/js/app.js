@@ -128,6 +128,4 @@ $('event-form').addEventListener('submit', async (event) => {
 
 $('search').addEventListener('input', renderEvents);
 
-loadEvents();
-loadVersion();
-loadStatus();
+Promise.all([loadEvents(), loadVersion(), loadStatus()]).catch(console.error);
