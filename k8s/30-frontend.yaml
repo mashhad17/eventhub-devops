@@ -8,13 +8,14 @@ spec:
   template:
     metadata: { labels: { app: frontend } }
     spec:
+      automountServiceAccountToken: false   # the pods don't use the Kubernetes API
       imagePullSecrets: [{ name: ecr-creds }]
       containers:
         - name: frontend
           image: __REGISTRY__/eventhub-frontend:__TAG__
           ports: [{ containerPort: 8080 }]
           readinessProbe: { httpGet: { path: /version.json, port: 8080 }, periodSeconds: 5 }
-          resources: { requests: { cpu: 20m, memory: 32Mi }, limits: { memory: 128Mi } }
+          resources: { requests: { cpu: 20m, memory: 32Mi, ephemeral-storage: 32Mi }, limits: { memory: 128Mi, ephemeral-storage: 256Mi } }
           securityContext: { runAsNonRoot: true, runAsUser: 101, allowPrivilegeEscalation: false }
 ---
 apiVersion: v1

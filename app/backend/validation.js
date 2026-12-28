@@ -1,5 +1,5 @@
 // Input checks for the API, kept as plain functions so they're easy to unit test.
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');

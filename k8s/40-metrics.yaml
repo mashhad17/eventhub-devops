@@ -44,7 +44,7 @@ spec:
           args: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.retention.time=2h]
           ports: [{ containerPort: 9090 }]
           readinessProbe: { httpGet: { path: /-/ready, port: 9090 } }
-          resources: { requests: { cpu: 30m, memory: 96Mi }, limits: { memory: 256Mi } }
+          resources: { requests: { cpu: 30m, memory: 96Mi, ephemeral-storage: 128Mi }, limits: { memory: 256Mi, ephemeral-storage: 1Gi } }
           volumeMounts: [{ name: config, mountPath: /etc/prometheus }]
       volumes: [{ name: config, configMap: { name: metrics-config } }]
 ---
