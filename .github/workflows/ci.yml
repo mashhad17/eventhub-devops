@@ -1,0 +1,27 @@
+name: CI
+on:
+  push: { branches: [main, dev] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  build-scan-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env: { POSTGRES_PASSWORD: ci-only }
+    steps:
+      - uses: actions/checkout@v5
+      - name: Unit tests
+        run: docker build --target test app/backend
+      - name: Build images
+        run: docker compose build
+      - name: Trivy scan (fail on fixable CRITICAL)
+        run: bash scripts/trivy-scan.sh local/eventhub-frontend:latest local/eventhub-backend:latest
+      - name: UI tests (Playwright)
+        run: |
+          docker build -q -t eventhub-ui-tests tests
+          docker compose up -d --wait --wait-timeout 90
+          mkdir -p reports/ui
+          docker run --rm --network eventhub_web -v "$PWD/reports/ui:/results" eventhub-ui-tests
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: reports, path: reports }
