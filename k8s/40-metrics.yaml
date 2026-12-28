@@ -1,0 +1,57 @@
+# A small Prometheus inside the cluster that scrapes every backend pod separately (scraping the
+# Service would mix the counters of different pods). The monitoring server reads it on port 30909.
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: metrics, namespace: eventhub }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: metrics, namespace: eventhub }
+rules: [{ apiGroups: [""], resources: [pods], verbs: [get, list, watch] }]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: metrics, namespace: eventhub }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: metrics }
+subjects: [{ kind: ServiceAccount, name: metrics, namespace: eventhub }]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: metrics-config, namespace: eventhub }
+data:
+  prometheus.yml: |
+    global: { scrape_interval: 10s }
+    scrape_configs:
+      - job_name: eventhub-backend
+        kubernetes_sd_configs: [{ role: pod, namespaces: { names: [eventhub] } }]
+        relabel_configs:
+          - { source_labels: [__meta_kubernetes_pod_label_app], regex: backend, action: keep }
+          - { source_labels: [__meta_kubernetes_pod_name], target_label: pod }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: metrics, namespace: eventhub }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: metrics } }
+  template:
+    metadata: { labels: { app: metrics } }
+    spec:
+      serviceAccountName: metrics
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.5.0
+          args: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.retention.time=2h]
+          ports: [{ containerPort: 9090 }]
+          readinessProbe: { httpGet: { path: /-/ready, port: 9090 } }
+          resources: { requests: { cpu: 30m, memory: 96Mi }, limits: { memory: 256Mi } }
+          volumeMounts: [{ name: config, mountPath: /etc/prometheus }]
+      volumes: [{ name: config, configMap: { name: metrics-config } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: metrics, namespace: eventhub }
+spec:
+  type: NodePort
+  selector: { app: metrics }
+  ports: [{ port: 9090, nodePort: 30909 }]
