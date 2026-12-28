@@ -1,0 +1,3 @@
+# Alerts are shown in the Alertmanager page; add an email or Slack receiver here to be notified.
+route: { receiver: web-page, group_by: [alertname, server], group_wait: 10s, repeat_interval: 4h }
+receivers: [{ name: web-page }]

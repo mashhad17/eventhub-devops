@@ -1,0 +1,23 @@
+groups:
+  - name: eventhub-alerts
+    rules:
+      - alert: AppDown
+        expr: probe_success{service="eventhub"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: EventHub is not answering, description: "{{ $labels.instance }} has failed its HTTP check for more than 1 minute." }
+      - alert: TargetDown
+        expr: up == 0
+        for: 2m
+        labels: { severity: warning }
+        annotations: { summary: "Prometheus cannot reach {{ $labels.job }} on {{ $labels.instance }}" }
+      - alert: HighCPU
+        expr: 100 * (1 - avg by (server) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 85
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "CPU above 85% on {{ $labels.server }}" }
+      - alert: HighMemory
+        expr: 100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 90
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Memory above 90% on {{ $labels.server }}" }

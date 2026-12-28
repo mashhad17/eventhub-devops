@@ -1,0 +1,23 @@
+global: { scrape_interval: 15s, evaluation_interval: 15s }
+rule_files: [alert-rules.yml]
+alerting: { alertmanagers: [{ static_configs: [{ targets: ["alertmanager:9093"] }] }] }
+scrape_configs:
+  - job_name: node
+    file_sd_configs: [{ files: [targets-node.json] }]
+  - job_name: cadvisor
+    file_sd_configs: [{ files: [targets-cadvisor.json] }]
+  # App metrics, collected per pod by the small Prometheus inside Kubernetes.
+  - job_name: eventhub-k8s
+    honor_labels: true
+    metrics_path: /federate
+    params: { "match[]": ['{job="eventhub-backend"}'] }
+    file_sd_configs: [{ files: [targets-k8s.json] }]
+  # Opens the websites like a visitor would.
+  - job_name: blackbox-http
+    metrics_path: /probe
+    params: { module: [http_2xx] }
+    file_sd_configs: [{ files: [targets-http.json] }]
+    relabel_configs:
+      - { source_labels: [__address__], target_label: __param_target }
+      - { source_labels: [__param_target], target_label: instance }
+      - { target_label: __address__, replacement: "blackbox:9115" }
